@@ -49,7 +49,7 @@ app.get('/', (req, res) => {
 async function startServer() {
   try {
     console.log('Synchronizing database models...');
-    await sequelize.sync({ alter: true });
+    await sequelize.sync(process.env.DB_SYNC_ALTER === 'true' ? { alter: true } : undefined);
     console.log('Database synced successfully.');
     
     app.listen(PORT, () => {

@@ -30,13 +30,36 @@ ChartJS.register(
 
 export default function Dashboard() {
   const { API_URL, user } = useAuth();
-  const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = user?.id ? `resumeai_history_${user.id}` : null;
+
+  const [history, setHistory] = useState(() => {
+    if (cacheKey) {
+      try {
+        const cached = sessionStorage.getItem(cacheKey);
+        if (cached) return JSON.parse(cached);
+      } catch (e) {}
+    }
+    return [];
+  });
+  const [loading, setLoading] = useState(() => {
+    if (cacheKey) {
+      try {
+        return !sessionStorage.getItem(cacheKey);
+      } catch (e) {}
+    }
+    return true;
+  });
 
   const fetchHistory = async () => {
     try {
       const res = await axios.get(`${API_URL}/resumes/history`);
-      setHistory(res.data.resumes || []);
+      const resumes = res.data.resumes || [];
+      setHistory(resumes);
+      if (cacheKey) {
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify(resumes));
+        } catch (e) {}
+      }
     } catch (err) {
       toast.error('Failed to load resume history');
     } finally {
@@ -46,7 +69,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     fetchHistory();
-  }, []);
+  }, [cacheKey]);
 
   const handleDelete = async (resumeId) => {
     if (!window.confirm('Are you sure you want to delete this resume version?')) return;
@@ -54,6 +77,15 @@ export default function Dashboard() {
     try {
       await axios.delete(`${API_URL}/resumes/${resumeId}`);
       toast.success('Resume deleted successfully');
+      setHistory(prev => {
+        const updated = prev.filter(r => r.id !== resumeId);
+        if (cacheKey) {
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify(updated));
+          } catch (e) {}
+        }
+        return updated;
+      });
       fetchHistory();
     } catch (error) {
       toast.error('Failed to delete resume');

@@ -12,8 +12,10 @@ export default function Admin() {
 
   const fetchAdminData = async () => {
     try {
-      const usersRes = await axios.get(`${API_URL}/admin/users`);
-      const statsRes = await axios.get(`${API_URL}/admin/stats`);
+      const [usersRes, statsRes] = await Promise.all([
+        axios.get(`${API_URL}/admin/users`),
+        axios.get(`${API_URL}/admin/stats`)
+      ]);
       
       setUsers(usersRes.data.users || []);
       setStats(statsRes.data.stats || null);

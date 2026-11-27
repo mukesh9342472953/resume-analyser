@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
 import toast from 'react-hot-toast';
@@ -27,22 +27,37 @@ ChartJS.register(
 export default function Result() {
   const { API_URL } = useAuth();
   const { analysisId } = useParams();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const location = useLocation();
+  const preloaded = location.state?.analysis;
+  const hasPreloaded = Boolean(preloaded && preloaded.id === analysisId);
+
+  const [data, setData] = useState(hasPreloaded ? preloaded : null);
+  const [loading, setLoading] = useState(!hasPreloaded);
 
   useEffect(() => {
+    if (hasPreloaded) {
+      setData(preloaded);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
     const fetchResult = async () => {
       try {
         const res = await axios.get(`${API_URL}/resumes/analysis/${analysisId}`);
-        setData(res.data.analysis);
+        if (!cancelled) setData(res.data.analysis);
       } catch (error) {
-        toast.error('Failed to fetch analysis details');
+        if (!cancelled) toast.error('Failed to fetch analysis details');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     fetchResult();
-  }, [analysisId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [analysisId, hasPreloaded]);
 
   const handlePrint = () => {
     window.print();
@@ -91,6 +106,7 @@ export default function Result() {
 
   const radarOptions = {
     responsive: true,
+    animation: { duration: 150 },
     scales: {
       r: {
         angleLines: { color: 'rgba(255,255,255,0.08)' },
@@ -127,7 +143,7 @@ export default function Result() {
       <div className="space-y-8">
         {/* Header Block */}
         <div className="glass-panel p-8 rounded-3xl relative overflow-hidden print:border-none print:shadow-none print:bg-transparent print:p-0 glow-indigo">
-          <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl -z-10 animate-pulse"></div>
+          <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl -z-10"></div>
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div>
               <span className="bg-indigo-500/10 text-indigo-300 text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wider print:border print:border-black/10 print:text-black border border-indigo-500/25">

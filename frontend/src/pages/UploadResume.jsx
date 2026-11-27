@@ -6,12 +6,13 @@ import toast from 'react-hot-toast';
 import { FiUploadCloud, FiFileText, FiPlus, FiAlertCircle, FiCheckCircle } from 'react-icons/fi';
 
 export default function UploadResume() {
-  const { API_URL } = useAuth();
+  const { API_URL, user } = useAuth();
   const navigate = useNavigate();
   const [file, setFile] = useState(null);
   const [jobDescription, setJobDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [uploadError, setUploadError] = useState(null);
 
   const handleDragOver = (e) => {
     e.preventDefault();
@@ -28,6 +29,7 @@ export default function UploadResume() {
     const droppedFile = e.dataTransfer.files[0];
     if (validateFile(droppedFile)) {
       setFile(droppedFile);
+      setUploadError(null);
     }
   };
 
@@ -35,6 +37,7 @@ export default function UploadResume() {
     const selectedFile = e.target.files[0];
     if (validateFile(selectedFile)) {
       setFile(selectedFile);
+      setUploadError(null);
     }
   };
 
@@ -63,6 +66,7 @@ export default function UploadResume() {
     }
 
     setLoading(true);
+    setUploadError(null);
     const formData = new FormData();
     formData.append('resume', file);
     formData.append('jobDescription', jobDescription);
@@ -74,11 +78,32 @@ export default function UploadResume() {
         }
       });
       
+      if (user?.id) {
+        sessionStorage.removeItem(`resumeai_history_${user.id}`);
+      }
       toast.success('Resume analyzed successfully!');
-      navigate(`/result/${res.data.analysisId}`);
+      navigate(`/result/${res.data.analysisId}`, {
+        state: { analysis: res.data.analysis }
+      });
     } catch (error) {
       console.error(error);
-      toast.error(error.response?.data?.message || 'Error occurred during parsing or analysis.');
+      const errData = error.response?.data;
+      const msg = errData?.message || 'Error occurred during parsing or analysis.';
+      if (errData?.isResume === false) {
+        setUploadError({
+          isNonResume: true,
+          documentType: errData.documentType || 'Non-Resume Document',
+          message: msg
+        });
+        toast.error(`Not a resume: ${errData.documentType || 'Invalid document'}`);
+      } else {
+        setUploadError({
+          isNonResume: false,
+          documentType: null,
+          message: msg
+        });
+        toast.error(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -130,7 +155,10 @@ export default function UploadResume() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setFile(null)}
+                  onClick={() => {
+                    setFile(null);
+                    setUploadError(null);
+                  }}
                   className="bg-white/5 hover:bg-white/10 border border-white/5 text-gray-300 text-xs px-4 py-2 rounded-xl transition-all cursor-pointer"
                 >
                   Change File
@@ -168,6 +196,26 @@ export default function UploadResume() {
               onChange={(e) => setJobDescription(e.target.value)}
             />
           </div>
+
+          {/* Validation / Error Alert */}
+          {uploadError && (
+            <div className="rounded-3xl p-6 border border-rose-500/30 bg-rose-500/10 text-rose-100 space-y-2">
+              <div className="flex items-center space-x-2 text-rose-300 font-bold text-sm">
+                <FiAlertCircle className="w-5 h-5 flex-shrink-0" />
+                <span>
+                  {uploadError.isNonResume
+                    ? `Invalid Document Detected: ${uploadError.documentType}`
+                    : 'Analysis Error'}
+                </span>
+              </div>
+              <p className="text-sm text-rose-100/90 leading-relaxed">{uploadError.message}</p>
+              {uploadError.isNonResume && (
+                <p className="text-xs text-rose-200/75 pt-1">
+                  Tip: Upload a personal Resume or CV containing your contact info, skills, education, and work/project experience.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Action button */}
           <button

@@ -66,19 +66,21 @@ exports.updateUserRole = async (req, res) => {
 
 exports.getSystemStats = async (req, res) => {
   try {
-    const totalUsers = await User.count();
-    const totalResumes = await Resume.count();
-    const avgAts = await Analysis.aggregate('atsScore', 'avg') || 0;
-    
-    // Recent uploads
-    const recentUploads = await Resume.findAll({
-      limit: 5,
-      include: [
-        { model: User, attributes: ['name', 'email'] },
-        { model: Analysis, attributes: ['atsScore', 'overallScore'] }
-      ],
-      order: [['createdAt', 'DESC']]
-    });
+    const [totalUsers, totalResumes, avgAtsRaw, recentUploads] = await Promise.all([
+      User.count(),
+      Resume.count(),
+      Analysis.aggregate('atsScore', 'avg'),
+      Resume.findAll({
+        limit: 5,
+        attributes: ['id', 'resumeName', 'createdAt'],
+        include: [
+          { model: User, attributes: ['name', 'email'] },
+          { model: Analysis, attributes: ['atsScore', 'overallScore'] }
+        ],
+        order: [['createdAt', 'DESC']]
+      })
+    ]);
+    const avgAts = avgAtsRaw || 0;
 
     res.json({
       stats: {

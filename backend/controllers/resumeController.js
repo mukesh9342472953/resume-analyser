@@ -24,14 +24,26 @@ exports.uploadAndAnalyze = async (req, res) => {
       return res.status(400).json({ message: 'Failed to parse resume file', error: parseErr.message });
     }
 
-    // 2. Perform AI analysis (compares with jobDescription if provided)
+    // 2. Perform AI analysis (validates resume authenticity & compares with jobDescription if provided)
     let aiData;
     try {
       aiData = await analyzeResume(extractedText, jobDescription);
     } catch (aiErr) {
       // Clean up file if AI fails
       if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-      return res.status(500).json({ message: 'AI Analysis failed', error: aiErr.message });
+      return res.status(aiErr.statusCode || 500).json({ message: aiErr.message || 'AI Analysis failed', error: aiErr.message });
+    }
+
+    // 2b. Reject non-resume documents (e.g. bills, invoices, tickets, templates)
+    if (!aiData.isResume) {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      return res.status(422).json({
+        isResume: false,
+        documentType: aiData.documentType || 'Non-Resume Document',
+        message:
+          aiData.nonResumeReason ||
+          'The uploaded file does not appear to be a resume or CV. Please upload a valid resume containing your experience, education, and skills.'
+      });
     }
 
     // 3. Save Resume record to DB
@@ -56,25 +68,29 @@ exports.uploadAndAnalyze = async (req, res) => {
       recommendedCourses: JSON.stringify(aiData.recommendedCourses || [])
     });
 
-    // 5. Save Skills (matched and missing)
-    if (Array.isArray(aiData.skills)) {
+    // 5 & 6. Save Skills and Job Recommendations concurrently
+    const bulkOps = [];
+    if (Array.isArray(aiData.skills) && aiData.skills.length > 0) {
       const skillsToCreate = aiData.skills.map(s => ({
         analysisId: analysis.id,
         skillName: s.name,
         status: s.status === 'matched' ? 'matched' : 'missing'
       }));
-      await Skill.bulkCreate(skillsToCreate);
+      bulkOps.push(Skill.bulkCreate(skillsToCreate));
     }
 
-    // 6. Save Job Recommendations
-    if (Array.isArray(aiData.jobRecommendations)) {
+    if (Array.isArray(aiData.jobRecommendations) && aiData.jobRecommendations.length > 0) {
       const recsToCreate = aiData.jobRecommendations.map(r => ({
         analysisId: analysis.id,
         jobRole: r.jobRole,
         matchPercentage: r.matchPercentage || 0,
         salaryRange: r.salaryRange || ''
       }));
-      await JobRecommendation.bulkCreate(recsToCreate);
+      bulkOps.push(JobRecommendation.bulkCreate(recsToCreate));
+    }
+
+    if (bulkOps.length > 0) {
+      await Promise.all(bulkOps);
     }
 
     res.status(201).json({
@@ -83,7 +99,10 @@ exports.uploadAndAnalyze = async (req, res) => {
       analysisId: analysis.id,
       analysis: {
         ...aiData,
-        id: analysis.id
+        id: analysis.id,
+        resumeId: resume.id,
+        resumeName: originalName,
+        createdAt: analysis.createdAt
       }
     });
   } catch (error) {
@@ -99,9 +118,11 @@ exports.getResumeHistory = async (req, res) => {
   try {
     const resumes = await Resume.findAll({
       where: { userId: req.user.id },
+      attributes: ['id', 'resumeName', 'createdAt'],
       include: [
         {
           model: Analysis,
+          attributes: ['id', 'atsScore', 'grammarScore', 'keywordScore', 'overallScore', 'createdAt'],
           limit: 1,
           order: [['createdAt', 'DESC']]
         }
